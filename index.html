@@ -1,0 +1,470 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<meta name="color-scheme" content="light dark" />
+<link rel="icon" href="data:," />
+<title>Deteksi Router WiFi Terdekat</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;600;700;800&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --bg:#eef3f8; --surface:#ffffff; --surface2:#e6eef6; --ink:#0d2233; --muted:#55708a;
+    --line:#cfdeeb; --accent:#0077b6; --accent2:#00b4a2; --good:#0a9d6c; --warn:#e08a00; --bad:#d64545;
+    --radar-bg:#0a2e44; --radar-ring:rgba(94,209,255,.35); --radar-sweep:rgba(0,212,255,.55);
+    --shadow:0 10px 30px rgba(13,60,90,.12);
+  }
+  @media (prefers-color-scheme: dark){
+    :root{
+      --bg:#07141f; --surface:#0d2233; --surface2:#123048; --ink:#e8f4fc; --muted:#93b4cc;
+      --line:#1e425e; --accent:#2fb3ec; --accent2:#2ee6c8; --good:#2ee6a8; --warn:#ffb84d; --bad:#ff7a7a;
+      --radar-bg:#062033; --shadow:0 10px 30px rgba(0,0,0,.4);
+    }
+  }
+  *{box-sizing:border-box}
+  html{-webkit-text-size-adjust:100%}
+  body{
+    margin:0; background:var(--bg); color:var(--ink);
+    font-family:"Plus Jakarta Sans",system-ui,-apple-system,"Segoe UI",sans-serif;
+    padding-bottom:max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px));
+  }
+  .wrap{max-width:880px;margin:0 auto;padding:20px 16px 40px}
+  h1{font-size:clamp(26px,6vw,40px);line-height:1.12;margin:6px 0 8px;font-weight:800;letter-spacing:-.02em}
+  h1 .hl{color:var(--accent)}
+  .sub{color:var(--muted);margin:0 0 20px;font-size:15px;line-height:1.55;max-width:62ch}
+  h2{font-size:19px;margin:0 0 6px;font-weight:800}
+  .card{background:var(--surface);border:1px solid var(--line);border-radius:18px;padding:18px;box-shadow:var(--shadow);margin-bottom:16px}
+  .hint{color:var(--muted);font-size:13.5px;line-height:1.55;margin:0}
+
+  /* Radar */
+  .radar-box{display:flex;flex-direction:column;align-items:center;gap:16px}
+  .radar{
+    position:relative;width:min(280px,78vw);aspect-ratio:1;border-radius:50%;
+    background:
+      radial-gradient(circle at center, transparent 0 24%, var(--radar-ring) 24.5% 25%, transparent 25.5% 49%, var(--radar-ring) 49.5% 50%, transparent 50.5% 74%, var(--radar-ring) 74.5% 75%, transparent 75.5% 98.5%, var(--radar-ring) 99% 100%),
+      var(--radar-bg);
+    overflow:hidden;flex:none;
+  }
+  .radar::before,.radar::after{content:"";position:absolute;background:var(--radar-ring)}
+  .radar::before{left:50%;top:0;width:1px;height:100%}
+  .radar::after{top:50%;left:0;height:1px;width:100%}
+  .sweep{
+    position:absolute;inset:0;border-radius:50%;opacity:0;transition:opacity .3s;
+    background:conic-gradient(from 0deg, var(--radar-sweep) 0deg, transparent 70deg, transparent 360deg);
+  }
+  .radar.scanning .sweep{opacity:1;animation:spin 1.6s linear infinite}
+  @keyframes spin{to{transform:rotate(360deg)}}
+  @media (prefers-reduced-motion: reduce){.radar.scanning .sweep{animation-duration:4s}}
+  .center-dot{
+    position:absolute;left:50%;top:50%;width:16px;height:16px;border-radius:50%;
+    transform:translate(-50%,-50%);background:#2ee6c8;box-shadow:0 0 0 6px rgba(46,230,200,.25),0 0 18px rgba(46,230,200,.8);z-index:2;
+  }
+  .pulse{position:absolute;left:50%;top:50%;width:16px;height:16px;border-radius:50%;transform:translate(-50%,-50%);border:2px solid rgba(46,230,200,.7);z-index:1}
+  .radar.scanning .pulse{animation:pulse 1.6s ease-out infinite}
+  @keyframes pulse{from{width:16px;height:16px;opacity:1}to{width:250px;height:250px;opacity:0}}
+  .scan-status{font-family:"JetBrains Mono",monospace;font-size:13px;color:var(--muted);text-align:center;min-height:20px;margin:0}
+  .btn{
+    appearance:none;border:0;cursor:pointer;font:inherit;font-weight:800;font-size:16px;
+    background:linear-gradient(135deg,var(--accent),var(--accent2));color:#fff;
+    padding:14px 26px;border-radius:999px;min-height:52px;width:100%;max-width:360px;
+    box-shadow:0 8px 20px rgba(0,119,182,.35);
+  }
+  .btn:active{transform:scale(.98)}
+  .btn[disabled]{opacity:.6;cursor:wait}
+  .btn.small{width:auto;max-width:none;padding:11px 20px;font-size:14.5px;min-height:44px}
+  .btn.ghost{background:var(--surface2);color:var(--ink);box-shadow:none;border:1px solid var(--line)}
+
+  /* Result grid */
+  .grid{display:grid;grid-template-columns:repeat(2,1fr);gap:10px;margin-top:14px}
+  @media(min-width:640px){.grid{grid-template-columns:repeat(3,1fr)}}
+  .stat{background:var(--surface2);border-radius:14px;padding:12px 14px;min-height:76px}
+  .stat .k{font-size:11.5px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+  .stat .v{font-size:19px;font-weight:800;margin-top:4px;word-break:break-word}
+  .stat .v.mono{font-family:"JetBrains Mono",monospace;font-size:15px;padding-top:3px}
+  .dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:7px;vertical-align:1px}
+  .dot.on{background:var(--good)} .dot.off{background:var(--bad)}
+
+  .note{border-radius:14px;padding:14px 16px;font-size:14px;line-height:1.6;margin-bottom:16px;background:var(--surface2);border:1px solid var(--line)}
+  .note b{color:var(--accent)}
+
+  /* Analyzer form */
+  .form{display:grid;gap:14px;margin-top:14px}
+  @media(min-width:640px){.form{grid-template-columns:1fr 1fr}}
+  label{display:block;font-size:13px;font-weight:700;color:var(--muted);margin-bottom:6px}
+  input[type="text"],select{
+    width:100%;font:inherit;font-size:16px;color:var(--ink);background:var(--surface);
+    border:1.5px solid var(--line);border-radius:12px;padding:12px 14px;min-height:48px;
+  }
+  input[type="range"]{width:100%;accent-color:var(--accent);height:36px;margin:0}
+  .range-row{display:flex;align-items:center;gap:12px}
+  .range-val{font-family:"JetBrains Mono",monospace;font-weight:700;font-size:16px;min-width:86px;text-align:right}
+  .estimate{
+    margin-top:14px;border-radius:14px;padding:16px;text-align:center;background:var(--surface2);
+  }
+  .estimate .big{font-size:30px;font-weight:800}
+  .estimate .lbl{color:var(--muted);font-size:13px;margin-top:2px}
+  .quality{font-weight:800}
+  .q-good{color:var(--good)} .q-warn{color:var(--warn)} .q-bad{color:var(--bad)}
+
+  /* Network list */
+  .net-list{list-style:none;margin:14px 0 0;padding:0;display:grid;gap:10px}
+  .net{
+    display:flex;align-items:center;gap:14px;background:var(--surface2);
+    border-radius:14px;padding:12px 14px;
+  }
+  .net.nearest{outline:2px solid var(--accent2)}
+  .bars{display:flex;align-items:flex-end;gap:2.5px;height:26px;flex:none}
+  .bars i{width:5px;border-radius:2px;background:var(--line)}
+  .bars i:nth-child(1){height:6px}.bars i:nth-child(2){height:11px}
+  .bars i:nth-child(3){height:16px}.bars i:nth-child(4){height:21px}.bars i:nth-child(5){height:26px}
+  .bars i.lit{background:var(--accent2)}
+  .net .info{flex:1;min-width:0}
+  .net .name{font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .net .meta{color:var(--muted);font-size:12.5px;margin-top:2px}
+  .badge{font-size:11px;font-weight:800;background:var(--accent2);color:#04352c;border-radius:999px;padding:3px 9px;margin-left:8px;vertical-align:2px}
+  .del{
+    appearance:none;border:1px solid var(--line);background:var(--surface);color:var(--muted);
+    width:40px;height:40px;border-radius:12px;font-size:17px;cursor:pointer;flex:none;
+  }
+  .empty{color:var(--muted);font-size:14px;text-align:center;padding:18px 10px;border:1.5px dashed var(--line);border-radius:14px;margin-top:14px;line-height:1.55}
+
+  table{width:100%;border-collapse:collapse;margin-top:12px;font-size:14px}
+  th,td{text-align:left;padding:10px 8px;border-bottom:1px solid var(--line)}
+  th{color:var(--muted);font-size:12px;text-transform:uppercase;letter-spacing:.05em}
+  td.mono{font-family:"JetBrains Mono",monospace;font-weight:700;white-space:nowrap}
+  ol.steps{margin:10px 0 0;padding-left:22px;line-height:1.65;font-size:14.5px}
+  ol.steps li{margin-bottom:8px}
+  .blog{display:block;text-align:center;margin-top:22px}
+  .blog a{
+    display:inline-block;min-height:44px;line-height:44px;padding:0 22px;border-radius:999px;
+    background:var(--surface);border:1px solid var(--line);color:var(--accent);
+    font-weight:800;text-decoration:none;font-size:14.5px;
+  }
+  .foot{color:var(--muted);font-size:12.5px;text-align:center;margin-top:16px;line-height:1.6}
+</style>
+</head>
+<body>
+<main class="wrap">
+  <h1>Deteksi Router <span class="hl">WiFi Terdekat</span></h1>
+  <p class="sub">Pindai koneksi yang sedang kamu pakai, ukur latensinya, lalu hitung perkiraan jarak router dari kekuatan sinyalnya — supaya kamu tahu router mana yang paling dekat dan paling kuat.</p>
+
+  <section class="card radar-box" aria-label="Pemindaian koneksi">
+    <div class="radar" id="radar" aria-hidden="true">
+      <div class="sweep"></div><div class="pulse"></div><div class="center-dot"></div>
+    </div>
+    <p class="scan-status" id="scanStatus">Siap memindai koneksi kamu</p>
+    <button class="btn" id="scanBtn" type="button">📡 Mulai Pindai Koneksi</button>
+  </section>
+
+  <section class="card" aria-label="Hasil pemindaian">
+    <h2>Koneksi Kamu Saat Ini</h2>
+    <p class="hint">Data ini dibaca langsung dari perangkat dan jaringan yang sedang terhubung.</p>
+    <div class="grid">
+      <div class="stat"><div class="k">Status</div><div class="v" id="stStatus">—</div></div>
+      <div class="stat"><div class="k">Jenis Jaringan</div><div class="v" id="stType">—</div></div>
+      <div class="stat"><div class="k">Kecepatan Turun</div><div class="v" id="stDown">—</div></div>
+      <div class="stat"><div class="k">Latensi (Ping)</div><div class="v" id="stPing">—</div></div>
+      <div class="stat"><div class="k">IP Publik</div><div class="v mono" id="stIp">—</div></div>
+      <div class="stat"><div class="k">Server Terdekat</div><div class="v" id="stColo">—</div></div>
+    </div>
+  </section>
+
+  <div class="note">
+    <b>Kenapa daftar nama WiFi tidak muncul di sini?</b> Browser di HP memang dilarang membaca daftar jaringan WiFi di sekitar (nama SSID dan sinyalnya) demi keamanan dan privasi — tidak ada halaman web yang bisa melakukannya. Untuk melihat daftar router di sekitarmu, buka <b>Pengaturan → WiFi</b> di HP, lalu masukkan nama dan kekuatan sinyalnya ke alat di bawah ini untuk diurutkan dari yang terdekat.
+  </div>
+
+  <section class="card" aria-label="Analisis sinyal router">
+    <h2>Analisis Router di Sekitarmu</h2>
+    <p class="hint">Lihat daftar WiFi di Pengaturan HP kamu. Kekuatan sinyal dalam dBm bisa dilihat dengan mengetuk nama WiFi yang terhubung (di sebagian HP), atau pakai aplikasi WiFi Analyzer. Geser slider sesuai sinyalnya, lalu tambahkan ke daftar.</p>
+
+    <div class="form">
+      <div>
+        <label for="ssid">Nama WiFi (SSID)</label>
+        <input type="text" id="ssid" placeholder="mis. WiFi-Rumah" maxlength="40" autocomplete="off">
+      </div>
+      <div>
+        <label for="band">Pita Frekuensi</label>
+        <select id="band">
+          <option value="2400" selected>2,4 GHz (jangkauan jauh)</option>
+          <option value="5000">5 GHz (lebih kencang)</option>
+        </select>
+      </div>
+      <div style="grid-column:1/-1">
+        <label for="signal">Kekuatan Sinyal</label>
+        <div class="range-row">
+          <input type="range" id="signal" min="-100" max="-30" step="1" value="-65">
+          <span class="range-val" id="signalVal">-65 dBm</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="estimate" aria-live="polite">
+      <div class="big" id="estDist">± 9 meter</div>
+      <div class="lbl">perkiraan jarak ke router · sinyal <span class="quality" id="estQuality">Sedang</span></div>
+    </div>
+
+    <div style="text-align:center;margin-top:16px">
+      <button class="btn small" id="addBtn" type="button">+ Tambahkan ke Daftar</button>
+    </div>
+
+    <div id="netArea">
+      <div class="empty" id="netEmpty">Belum ada router di daftar.<br>Tambahkan WiFi yang kamu lihat di Pengaturan HP, nanti diurutkan dari sinyal terkuat (paling dekat).</div>
+      <ul class="net-list" id="netList"></ul>
+    </div>
+  </section>
+
+  <section class="card" aria-label="Panduan kekuatan sinyal">
+    <h2>Panduan Kekuatan Sinyal</h2>
+    <table>
+      <thead><tr><th>Sinyal</th><th>Kualitas</th><th>Artinya</th></tr></thead>
+      <tbody>
+        <tr><td class="mono">-30 s/d -50 dBm</td><td class="quality q-good">Sangat kuat</td><td>Router sangat dekat, ideal untuk streaming &amp; game</td></tr>
+        <tr><td class="mono">-51 s/d -60 dBm</td><td class="quality q-good">Kuat</td><td>Koneksi stabil dan kencang</td></tr>
+        <tr><td class="mono">-61 s/d -70 dBm</td><td class="quality q-warn">Sedang</td><td>Cukup untuk browsing dan video</td></tr>
+        <tr><td class="mono">-71 s/d -80 dBm</td><td class="quality q-warn">Lemah</td><td>Mulai lambat, mendekatlah ke router</td></tr>
+        <tr><td class="mono">Di bawah -80 dBm</td><td class="quality q-bad">Sangat lemah</td><td>Sering putus, router jauh atau terhalang tembok</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <section class="card" aria-label="Cara menemukan posisi router">
+    <h2>Cara Menemukan Posisi Router</h2>
+    <ol class="steps">
+      <li>Buka <b>Pengaturan → WiFi</b> dan catat sinyal WiFi tujuan, atau buka aplikasi WiFi Analyzer agar angkanya berubah secara langsung.</li>
+      <li>Berjalanlah perlahan ke satu arah. Jika angka dBm <b>naik mendekati 0</b> (mis. dari -75 ke -60), kamu sedang mendekati router.</li>
+      <li>Jika sinyal melemah, berbalik arah dan coba jalur lain. Tembok beton, kaca, dan lantai menurunkan sinyal cukup banyak.</li>
+      <li>Sinyal paling kuat (di atas -50 dBm) biasanya berarti router berada dalam radius beberapa meter darimu.</li>
+      <li>Untuk WiFi rumah sendiri, letakkan router di tengah rumah, di tempat tinggi, dan jauh dari microwave serta benda logam agar jangkauannya merata.</li>
+    </ol>
+  </section>
+
+  <div class="blog"><a href="https://devxyz123.blogspot.com/" target="_blank" rel="noopener">Kunjungi Blog DevXYZ123</a></div>
+  <p class="foot">Perkiraan jarak dihitung dari rumus redaman ruang bebas, jadi sifatnya kasar — tembok dan penghalang membuat jarak sebenarnya lebih dekat dari angka yang ditampilkan.</p>
+</main>
+
+<script>
+(function(){
+  "use strict";
+  var $ = function(id){ return document.getElementById(id); };
+
+  /* ---------- Estimasi jarak dari sinyal ---------- */
+  function estimateDistance(dbm, freqMHz){
+    // Rumus redaman ruang bebas (FSPL), hasil dalam meter
+    var d = Math.pow(10, (27.55 - 20 * Math.log10(freqMHz) - dbm) / 20);
+    return d;
+  }
+  function qualityOf(dbm){
+    if (dbm >= -50) return {label:"Sangat kuat", cls:"q-good", bars:5};
+    if (dbm >= -60) return {label:"Kuat", cls:"q-good", bars:4};
+    if (dbm >= -70) return {label:"Sedang", cls:"q-warn", bars:3};
+    if (dbm >= -80) return {label:"Lemah", cls:"q-warn", bars:2};
+    return {label:"Sangat lemah", cls:"q-bad", bars:1};
+  }
+  function fmtDist(d){
+    if (d < 1) return "± " + Math.max(10, Math.round(d*100)) + " cm";
+    if (d < 10) return "± " + d.toFixed(1).replace(".", ",") + " meter";
+    if (d <= 100) return "± " + Math.round(d) + " meter";
+    return "lebih dari 100 meter";
+  }
+
+  var signalEl = $("signal"), bandEl = $("band");
+  function refreshEstimate(){
+    var dbm = parseInt(signalEl.value, 10);
+    var freq = parseInt(bandEl.value, 10);
+    $("signalVal").textContent = dbm + " dBm";
+    $("estDist").textContent = fmtDist(estimateDistance(dbm, freq));
+    var q = qualityOf(dbm);
+    var qEl = $("estQuality");
+    qEl.textContent = q.label;
+    qEl.className = "quality " + q.cls;
+  }
+  signalEl.addEventListener("input", refreshEstimate);
+  bandEl.addEventListener("change", refreshEstimate);
+  refreshEstimate();
+
+  /* ---------- Daftar router (diurutkan terkuat) ---------- */
+  var networks = [];
+  function renderNetworks(){
+    var list = $("netList");
+    list.innerHTML = "";
+    $("netEmpty").style.display = networks.length ? "none" : "block";
+    var sorted = networks.slice().sort(function(a,b){ return b.dbm - a.dbm; });
+    sorted.forEach(function(net, idx){
+      var q = qualityOf(net.dbm);
+      var li = document.createElement("li");
+      li.className = "net" + (idx === 0 ? " nearest" : "");
+
+      var bars = document.createElement("div");
+      bars.className = "bars"; bars.setAttribute("aria-hidden","true");
+      for (var i = 1; i <= 5; i++){
+        var bar = document.createElement("i");
+        if (i <= q.bars) bar.className = "lit";
+        bars.appendChild(bar);
+      }
+      li.appendChild(bars);
+
+      var info = document.createElement("div");
+      info.className = "info";
+      var name = document.createElement("div");
+      name.className = "name";
+      name.textContent = net.ssid;
+      if (idx === 0){
+        var badge = document.createElement("span");
+        badge.className = "badge"; badge.textContent = "TERDEKAT";
+        name.appendChild(badge);
+      }
+      var meta = document.createElement("div");
+      meta.className = "meta";
+      meta.textContent = net.dbm + " dBm · " + (net.freq === 5000 ? "5 GHz" : "2,4 GHz") +
+        " · " + q.label + " · jarak " + fmtDist(estimateDistance(net.dbm, net.freq));
+      info.appendChild(name); info.appendChild(meta);
+      li.appendChild(info);
+
+      var del = document.createElement("button");
+      del.type = "button"; del.className = "del"; del.textContent = "✕";
+      del.setAttribute("aria-label", "Hapus " + net.ssid);
+      del.addEventListener("click", function(){
+        networks = networks.filter(function(n){ return n !== net; });
+        renderNetworks();
+      });
+      li.appendChild(del);
+      list.appendChild(li);
+    });
+  }
+  $("addBtn").addEventListener("click", function(){
+    var ssid = $("ssid").value.trim();
+    if (!ssid){
+      $("ssid").focus();
+      $("ssid").placeholder = "Isi dulu nama WiFi-nya";
+      return;
+    }
+    networks.push({
+      ssid: ssid,
+      dbm: parseInt(signalEl.value, 10),
+      freq: parseInt(bandEl.value, 10)
+    });
+    $("ssid").value = "";
+    $("ssid").placeholder = "mis. WiFi-Rumah";
+    renderNetworks();
+  });
+  $("ssid").addEventListener("keydown", function(e){
+    if (e.key === "Enter"){ e.preventDefault(); $("addBtn").click(); }
+  });
+
+  /* ---------- Info koneksi & pemindaian ---------- */
+  function setStatus(){
+    var on = navigator.onLine;
+    $("stStatus").innerHTML = '<span class="dot ' + (on ? "on" : "off") + '"></span>' + (on ? "Terhubung" : "Offline");
+  }
+  function setConnectionInfo(){
+    var c = navigator.connection || navigator.mozConnection || navigator.webkitConnection;
+    if (!navigator.onLine){
+      $("stType").textContent = "—";
+      $("stDown").textContent = "—";
+      if ($("stPing").textContent.indexOf("±") === 0) $("stPing").textContent = "—";
+      return;
+    }
+    if (c){
+      var type = c.type || c.effectiveType || "";
+      var labels = {wifi:"WiFi", cellular:"Data Seluler", ethernet:"Kabel LAN",
+        "4g":"4G / LTE", "3g":"3G", "2g":"2G", "slow-2g":"2G Lambat", none:"Tidak ada", unknown:"Tidak diketahui"};
+      $("stType").textContent = labels[type] || (type ? type.toUpperCase() : "Tidak diketahui");
+      $("stDown").textContent = (typeof c.downlink === "number") ? ("± " + String(c.downlink).replace(".", ",") + " Mbps") : "—";
+      if (typeof c.rtt === "number" && c.rtt > 0 && $("stPing").textContent === "—"){
+        $("stPing").textContent = "± " + c.rtt + " ms";
+      }
+    } else {
+      $("stType").textContent = navigator.onLine ? "Terhubung" : "Offline";
+      $("stDown").textContent = "—";
+    }
+  }
+  setStatus(); setConnectionInfo();
+  window.addEventListener("online", function(){ setStatus(); setConnectionInfo(); });
+  window.addEventListener("offline", function(){ setStatus(); setConnectionInfo(); });
+  if (navigator.connection && navigator.connection.addEventListener){
+    navigator.connection.addEventListener("change", setConnectionInfo);
+  }
+
+  function fetchTrace(){
+    var ctrl = ("AbortController" in window) ? new AbortController() : null;
+    var timer = ctrl ? setTimeout(function(){ ctrl.abort(); }, 6000) : null;
+    var start = performance.now();
+    return fetch("https://www.cloudflare.com/cdn-cgi/trace?x=" + Date.now(), {
+      cache: "no-store",
+      signal: ctrl ? ctrl.signal : undefined
+    }).then(function(res){
+      if (!res.ok) throw new Error("HTTP " + res.status);
+      return res.text();
+    }).then(function(text){
+      if (timer) clearTimeout(timer);
+      var data = {};
+      text.split("\n").forEach(function(line){
+        var i = line.indexOf("=");
+        if (i > 0) data[line.slice(0,i)] = line.slice(i+1);
+      });
+      data._ms = performance.now() - start;
+      return data;
+    }).catch(function(err){
+      if (timer) clearTimeout(timer);
+      throw err;
+    });
+  }
+
+  var scanning = false;
+  $("scanBtn").addEventListener("click", function(){
+    if (scanning) return;
+    scanning = true;
+    var btn = $("scanBtn"), radar = $("radar"), status = $("scanStatus");
+    btn.disabled = true; btn.textContent = "Memindai…";
+    radar.classList.add("scanning");
+    setStatus(); setConnectionInfo();
+
+    if (!navigator.onLine){
+      status.textContent = "Perangkat offline — sambungkan WiFi atau data seluler dulu";
+      finish(); return;
+    }
+
+    status.textContent = "Menghubungi server terdekat…";
+    var pings = [];
+    var chain = Promise.resolve();
+    var lastData = null;
+    for (var i = 0; i < 4; i++){
+      (function(n){
+        chain = chain.then(function(){
+          status.textContent = "Mengukur latensi… (" + (n+1) + "/4)";
+          return fetchTrace().then(function(data){
+            pings.push(data._ms); lastData = data;
+          });
+        });
+      })(i);
+    }
+    chain.then(function(){
+      var avg = pings.reduce(function(a,b){return a+b;},0) / pings.length;
+      $("stPing").textContent = Math.round(avg) + " ms";
+      if (lastData){
+        if (lastData.ip) $("stIp").textContent = lastData.ip;
+        if (lastData.colo) $("stColo").textContent = lastData.colo + (lastData.loc ? " (" + lastData.loc + ")" : "");
+      }
+      var verdict = avg < 50 ? "latensi sangat rendah, router/server dekat" :
+                    avg < 120 ? "latensi bagus untuk browsing & video" :
+                    avg < 250 ? "latensi sedang, mungkin agak jauh dari router" :
+                                "latensi tinggi, coba mendekat ke router";
+      status.textContent = "Selesai — ping rata-rata " + Math.round(avg) + " ms, " + verdict;
+    }).catch(function(){
+      status.textContent = "Server uji tidak terjangkau — cek koneksi lalu coba lagi";
+      if ($("stIp").textContent === "—") $("stIp").textContent = "Tidak terdeteksi";
+      if ($("stColo").textContent === "—") $("stColo").textContent = "Tidak terdeteksi";
+    }).then(finish);
+
+    function finish(){
+      scanning = false;
+      btn.disabled = false; btn.textContent = "📡 Pindai Lagi";
+      radar.classList.remove("scanning");
+    }
+  });
+})();
+</script>
+</body>
+</html>
